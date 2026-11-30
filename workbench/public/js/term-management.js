@@ -45,7 +45,8 @@ function openManagedTerm(){
  document.getElementById('conceptManagementTitle').textContent='Manage '+c.concept_id;
  box.innerHTML=`${!retired&&managedVocabulary()==='hierarchical'?`<form data-action="dates" class="concept-management-section">${managementDateFields(c)}<button>Save chronology</button><span class="save-status"></span></form>
  <form data-action="parent" class="concept-management-section"><h3>Change parent</h3><p class="muted">Same-level moves retain the ID. A move to another level creates a successor for an unused leaf term.</p><select name="parent_id" data-management-draft><option value="">No parent</option>${managementOptions(c.parent_id,true)}</select><button>Save parent</button><span class="save-status"></span></form>`:''}
- ${`<form data-action="retire" class="concept-management-section"><h3>${retired?'Replace values on existing records':'Retire term'}</h3><p class="muted">Retiring prevents new assignments and preserves historical labels. Choose whether to keep existing record values or replace them after reviewing a preview.</p><label>Replacement (optional)<select name="replacement_concept_id"><option value="">No replacement</option>${managementOptions(c.replaced_by_concept_id||'')}</select></label><label><input type="checkbox" name="replace_records" ${retired?'required':''}> Replace values in affected records</label>
+ ${`<form data-action="retire" class="concept-management-section"><h3>${retired?'Replace values on existing records':'Retire term'}</h3><p class="muted">Retiring prevents new assignments and preserves historical labels. Choose whether to keep existing record values or replace them after reviewing a preview.</p><label class="replacement-checkbox"><input type="checkbox" name="replace_records" ${retired?'required':''}><span>Replace values in affected records</span></label>
+ <div class="replacement-term-choice" data-replacement-choice><label>Replacement term<select name="replacement_concept_id" aria-describedby="replacementTermHelp"><option value="">No replacement</option>${managementOptions(c.replaced_by_concept_id||'')}</select></label><p id="replacementTermHelp" data-replacement-help class="muted">You can retire this term without choosing a replacement. Existing records will keep their current values.</p></div>
  <div data-replacement-panel hidden><p data-collection-help>Choose which records to update.</p><fieldset data-workspaces>Loading workspaces...</fieldset><button type="button" data-preview-button>Preview affected records</button><p data-preview-status role="status"></p><div data-preview-list></div><p class="muted">A checked replacement updates the reviewed records and retires the term in one transaction. Unchecked retirement leaves existing record values unchanged.</p></div><button>${retired?'Apply replacement':'Retire term'}</button><span class="save-status"></span></form>`}
  <form data-action="delete" class="concept-management-section"><h3>Delete unused term</h3><p class="muted">Record use, narrower terms and references block deletion. The ID stays reserved.</p><label>Enter ${escapeHtml(c.concept_id)}<input name="confirm_id" required autocomplete="off"></label><button class="danger-button">Delete term</button><span class="save-status"></span></form>`;
  bindManagementDrafts(box);
@@ -103,13 +104,21 @@ async function bindReplacementControls(box,c){
  const enabled=form.elements.replace_records,panel=form.querySelector('[data-replacement-panel]'),choices=form.querySelector('[data-workspaces]'),status=form.querySelector('[data-preview-status]'),list=form.querySelector('[data-preview-list]');
  let request=0;enabled.disabled=true;
  const invalidate=()=>{request++;form.replacementPreview=null;list.innerHTML='';status.textContent=enabled.checked?'Choose the records to include and generate a preview.':'';};
- enabled.addEventListener('change',()=>{panel.hidden=!enabled.checked;invalidate();});
- form.elements.replacement_concept_id.addEventListener('change',invalidate);choices.addEventListener('change',invalidate);
+ const replacementSelect=form.elements.replacement_concept_id,choice=form.querySelector('[data-replacement-choice]'),help=form.querySelector('[data-replacement-help]');
+ const syncReplacementChoice=()=>{
+  replacementSelect.required=enabled.checked;
+  replacementSelect.options[0].textContent=enabled.checked?'Choose a replacement term':'No replacement';
+  choice.classList.toggle('replacement-required',enabled.checked);
+  help.textContent=enabled.checked?(replacementSelect.value?'This term will replace the current value in the records you select below.':'Choose a replacement term below before previewing affected records.'):'You can retire this term without choosing a replacement. Existing records will keep their current values.';
+ };
+ enabled.addEventListener('change',()=>{panel.hidden=!enabled.checked;syncReplacementChoice();invalidate();});
+ replacementSelect.addEventListener('change',()=>{syncReplacementChoice();invalidate();});choices.addEventListener('change',invalidate);
+ syncReplacementChoice();
  const code=selectedVocabularyCode;
  try{
   const data=await api(`/api/vocabularies/${code}/replacement-options`);if(!form.isConnected)return;
   form.querySelector('[data-collection-help]').textContent=data.workspaces.includes('public')?'CAAL records are selected by default. Include national workspace records only if needed. Records in collections you do not select keep their original term.':'Choose which available records to update. Records outside the selected collections keep their original term.';
-  choices.innerHTML=data.workspaces.length?[...data.workspaces].sort((a,b)=>a==='public'?-1:b==='public'?1:replacementWorkspaceLabel(a).localeCompare(replacementWorkspaceLabel(b))).map(schema=>`<label><input type="checkbox" name="replacement_workspace" value="${escapeHtml(schema)}" ${schema==='public'?'checked':''}> ${escapeHtml(replacementWorkspaceLabel(schema))}</label>`).join(''):'No record collections are available to this account for replacement.';
+  choices.innerHTML=data.workspaces.length?[...data.workspaces].sort((a,b)=>a==='public'?-1:b==='public'?1:replacementWorkspaceLabel(a).localeCompare(replacementWorkspaceLabel(b))).map(schema=>`<label class="replacement-checkbox"><input type="checkbox" name="replacement_workspace" value="${escapeHtml(schema)}" ${schema==='public'?'checked':''}><span>${escapeHtml(replacementWorkspaceLabel(schema))}</span></label>`).join(''):'No record collections are available to this account for replacement.';
   enabled.disabled=!data.workspaces.length;
  }catch(e){choices.textContent=e.message;enabled.disabled=true;}
  form.querySelector('[data-preview-button]').addEventListener('click',async()=>{

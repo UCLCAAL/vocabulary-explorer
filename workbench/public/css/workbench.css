@@ -1561,3 +1561,12 @@ button.coverage-chip:focus-visible { outline: 2px solid #305f4f; outline-offset:
 #vocabularyDescriptions form { padding-bottom:1rem; }
 [data-generic-form] { border-bottom:1px solid #d8dce3; padding:1rem 0; }
 [data-generic-form] textarea,[data-generic-form] input { width:100%; }
+
+/* Keep record replacement choices readable within term management. */
+.concept-management-section label.replacement-checkbox { display:flex; align-items:center; gap:.55rem; }
+.concept-management-section label.replacement-checkbox input[type="checkbox"] { width:auto; flex:0 0 auto; margin:0; }
+.replacement-term-choice { margin:.8rem 0; padding:.65rem; border:2px solid transparent; border-radius:5px; }
+.replacement-term-choice label { margin-top:0; }
+.replacement-term-choice p { margin:.3rem 0 0; }
+.replacement-term-choice.replacement-required { border-color:#476e60; background:#eff6f2; }
+.replacement-term-choice.replacement-required select { border:2px solid #476e60; }

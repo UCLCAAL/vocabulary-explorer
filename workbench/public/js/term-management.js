@@ -33,8 +33,8 @@ function openManagedTerm(){
  document.getElementById('conceptManagementTitle').textContent='Manage '+c.concept_id;
  box.innerHTML=`${!retired&&managedVocabulary()==='hierarchical'?`<form data-action="dates" class="concept-management-section">${managementDateFields(c)}<button>Save chronology</button><span class="save-status"></span></form>
  <form data-action="parent" class="concept-management-section"><h3>Change parent</h3><p class="muted">Same-level moves retain the ID. A move to another level creates a successor for an unused leaf term.</p><select name="parent_id" data-management-draft><option value="">No parent</option>${managementOptions(c.parent_id,true)}</select><button>Save parent</button><span class="save-status"></span></form>`:''}
- ${!retired?`<form data-action="retire" class="concept-management-section"><h3>Retire term</h3><p class="muted">Keeps existing record values and labels. A replacement is advisory; records are not rewritten.</p><label>Replacement (optional)<select name="replacement_concept_id" data-management-draft><option value="">No replacement</option>${managementOptions()}</select></label><button>Retire term</button><span class="save-status"></span></form>`:''}
- <form data-action="delete" class="concept-management-section"><h3>Delete unused term</h3><p class="muted">Record use, narrower terms and references block deletion. The ID stays reserved.</p><label>Enter ${escapeHtml(c.concept_id)}<input name="confirm_id" required autocomplete="off" data-management-draft></label><button class="danger-button">Delete term</button><span class="save-status"></span></form>`;
+ ${!retired?`<form data-action="retire" class="concept-management-section"><h3>Retire term</h3><p class="muted">Keeps existing record values and labels. A replacement is advisory; records are not rewritten.</p><label>Replacement (optional)<select name="replacement_concept_id"><option value="">No replacement</option>${managementOptions()}</select></label><button>Retire term</button><span class="save-status"></span></form>`:''}
+ <form data-action="delete" class="concept-management-section"><h3>Delete unused term</h3><p class="muted">Record use, narrower terms and references block deletion. The ID stays reserved.</p><label>Enter ${escapeHtml(c.concept_id)}<input name="confirm_id" required autocomplete="off"></label><button class="danger-button">Delete term</button><span class="save-status"></span></form>`;
  bindManagementDrafts(box);
  for(const form of box.querySelectorAll('form'))form.onsubmit=async event=>{
   event.preventDefault();const action=form.dataset.action,status=form.querySelector('.save-status'),buttons=[...box.querySelectorAll('button')];
@@ -54,7 +54,7 @@ function openManagedTerm(){
    await Promise.all([loadHierarchyTree(),loadVocabularySummary()]);
    if(action==='delete'){selectedConcept=null;document.getElementById('conceptDetail').hidden=true;document.getElementById('conceptEmpty').hidden=false;}
    else await loadConcept(result.concept.concept_id,true);
-  }catch(e){status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);delete managementDialog.dataset.saving;document.getElementById('closeConceptManagement').disabled=false;}
+  }catch(e){status.textContent=e.message;if(action==='delete')form.elements.confirm_id.value='';markEditorDirty();}finally{buttons.forEach(b=>b.disabled=false);delete managementDialog.dataset.saving;document.getElementById('closeConceptManagement').disabled=false;}
  };
  managementDialog.showModal();
 }

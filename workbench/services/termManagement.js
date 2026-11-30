@@ -157,14 +157,40 @@ async function remove(db,v,id,body,user){
 async function retire(db,v,id,body,user){
  await lock(db,v);const row=await get(db,v,id,body.expected),rows=await all(db,v);
  if(body.confirm_id!==id)throw fail('Enter the exact concept ID.');
- if(row.lifecycle_status==='retired')throw fail('This term is already retired.',409);
+ if(row.lifecycle_status==='retired'&&body.replace_records!==true)throw fail('This term is already retired. Choose a reviewed record replacement to update existing records.',409);
  if(rows.some(c=>c.concept_id!==id&&c.lifecycle_status!=='retired'&&c.canonical_value===row.canonical_value))throw fail('Another term shares this stored record key. Review the ambiguity before retirement.',409);
  if(rows.some(c=>c.parent_id===id&&c.lifecycle_status!=='retired'))throw fail('Move or retire narrower concepts first.',409);
  const replacement=clean(body.replacement_concept_id)||null;
  if(replacement&&(!rows.some(c=>c.concept_id===replacement&&c.lifecycle_status!=='retired')||replacement===id))throw fail('Choose another active replacement.');
+ if(body.replace_records!==undefined&&typeof body.replace_records!=='boolean')throw fail('The record replacement option must be checked or unchecked.');
+ let recordUpdate=null;
+ if(body.replace_records===true){
+  if(!replacement)throw fail('Choose a replacement before updating records.');
+  if(!Array.isArray(body.schemas)||!body.schemas.length||body.schemas.some(s=>typeof s!=='string'))throw fail('Choose workspaces to update.');
+  if(typeof body.preview_token!=='string'||!body.preview_token)throw fail('Generate and review the affected-record preview first.');
+  await checkReplacementScopes(db,v,user,body.schemas);
+  try{recordUpdate=(await db.query('SELECT vocab_workbench.apply_term_replacement($1,$2,$3,$4,$5,$6,$7) result',[v.slug,id,replacement,body.schemas,body.preview_token,user.user_id==null?null:String(user.user_id),String(user.username)])).rows[0].result;}
+  catch(e){if(e.code==='40001'||e.code==='P0001'||e.code==='23514'||e.code==='22001')throw fail(e.message,409);throw e;}
+ }
  await db.query(`INSERT INTO vocab_workbench.managed_terms(vocabulary_code,concept_id,canonical_value,lifecycle_status,replacement_concept_id)
   VALUES($1,$2,$3,'retired',$4) ON CONFLICT(vocabulary_code,concept_id) DO UPDATE SET lifecycle_status='retired',replacement_concept_id=EXCLUDED.replacement_concept_id`,[v.slug,id,String(row.canonical_value??id),replacement]);
- await audit(db,v,id,'retire',row,{lifecycle_status:'retired',replacement_concept_id:replacement},user);
- return E.detail(db,v,id);
+ await audit(db,v,id,row.lifecycle_status==='retired'?'replace-records':'retire',row,{lifecycle_status:'retired',replacement_concept_id:replacement,record_update:recordUpdate},user);
+ return {...await E.detail(db,v,id),record_update:recordUpdate};
 }
-module.exports={create,dates,parent,remove,retire,chronology,labels};
+function replacementScopeAllowed(user,schema){const workspace=String(user?.workspace_code||'').trim().toLowerCase();return workspace==='caal'||(workspace!==''&&workspace===schema&&schema!=='public');}
+async function checkReplacementScopes(db,v,user,schemas){
+ const available=(await replacementOptions(db,v,user)).workspaces;
+ if(!Array.isArray(schemas)||!schemas.length||schemas.some(s=>!available.includes(s)))throw fail('This account cannot replace records in one or more selected collections.',403);
+}
+async function replacementOptions(db,v,user){
+ managed(v);
+ return {workspaces:(await db.query('SELECT DISTINCT schema_name FROM vocab_workbench.retirement_guard_fields WHERE vocabulary_code=$1 ORDER BY schema_name',[v.slug])).rows.map(r=>r.schema_name).filter(schema=>replacementScopeAllowed(user,schema))};
+}
+async function replacementPreview(db,v,id,body,user){
+ managed(v);
+ if(!Array.isArray(body.schemas)||body.schemas.some(s=>typeof s!=='string')||!clean(body.replacement_concept_id))throw fail('Choose a replacement and workspaces.');
+ await checkReplacementScopes(db,v,user,body.schemas);
+ try{return {preview:(await db.query('SELECT vocab_workbench.preview_term_replacement($1,$2,$3,$4) result',[v.slug,id,body.replacement_concept_id,body.schemas])).rows[0].result};}
+ catch(e){if(e.code==='P0001')throw fail(e.message,409);throw e;}
+}
+module.exports={replacementOptions,replacementPreview,create,dates,parent,remove,retire,chronology,labels};

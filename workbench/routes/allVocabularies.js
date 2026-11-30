@@ -60,6 +60,8 @@ router.get('/:vocabulary/review',get(async req=>{
  return {counts,matched:matches.length,rows:matches.slice(offset,offset+limit),coverage:rs,offset,limit};
 }));
 const M=require('../services/termManagement');
+router.get('/:vocabulary/replacement-options',get(req=>M.replacementOptions(pool,req.editorVocabulary,req.session.workbenchSession.user)));
+router.post('/:vocabulary/concepts/:conceptId/replacement-preview',transaction((req,db)=>M.replacementPreview(db,req.editorVocabulary,req.params.conceptId,req.body,req.session.workbenchSession.user)));
 router.post('/:vocabulary/concepts',transaction((req,db)=>M.create(db,req.editorVocabulary,req.body,req.session.workbenchSession.user)));
 router.put('/:vocabulary/concepts/:conceptId/dates',transaction((req,db)=>M.dates(db,req.editorVocabulary,req.params.conceptId,req.body,req.session.workbenchSession.user)));
 router.put('/:vocabulary/concepts/:conceptId/parent',transaction((req,db)=>M.parent(db,req.editorVocabulary,req.params.conceptId,req.body,req.session.workbenchSession.user)));

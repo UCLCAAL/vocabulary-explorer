@@ -1,4 +1,16 @@
 /* Generic descriptive-list controls. Site Types retain their existing editor. */
+function showManagedActionFeedback(message){
+ let notice=document.getElementById('termActionFeedback');
+ if(!notice){
+  notice=document.createElement('div');notice.id='termActionFeedback';notice.className='label-flash success';
+  notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
+  const text=document.createElement('p');text.dataset.actionMessage='';notice.appendChild(text);
+  const dismiss=document.createElement('button');dismiss.type='button';dismiss.textContent='Dismiss';
+  dismiss.addEventListener('click',()=>{notice.hidden=true;});notice.appendChild(dismiss);
+  document.getElementById('appView').prepend(notice);
+ }
+ notice.querySelector('[data-action-message]').textContent=message;notice.hidden=false;
+}
 function managedVocabulary(){return vocabularyCatalog.find(v=>v.vocabulary_code===selectedVocabularyCode)?.management;}
 function managementDateFields(c={}){
  return `<fieldset><legend>Chronology (optional)</legend><p class="muted">Signed years: negative for BCE, positive for CE. Leave unknown dates blank. No year zero.</p>
@@ -33,28 +45,85 @@ function openManagedTerm(){
  document.getElementById('conceptManagementTitle').textContent='Manage '+c.concept_id;
  box.innerHTML=`${!retired&&managedVocabulary()==='hierarchical'?`<form data-action="dates" class="concept-management-section">${managementDateFields(c)}<button>Save chronology</button><span class="save-status"></span></form>
  <form data-action="parent" class="concept-management-section"><h3>Change parent</h3><p class="muted">Same-level moves retain the ID. A move to another level creates a successor for an unused leaf term.</p><select name="parent_id" data-management-draft><option value="">No parent</option>${managementOptions(c.parent_id,true)}</select><button>Save parent</button><span class="save-status"></span></form>`:''}
- ${!retired?`<form data-action="retire" class="concept-management-section"><h3>Retire term</h3><p class="muted">Keeps existing record values and labels. A replacement is advisory; records are not rewritten.</p><label>Replacement (optional)<select name="replacement_concept_id"><option value="">No replacement</option>${managementOptions()}</select></label><button>Retire term</button><span class="save-status"></span></form>`:''}
+ ${`<form data-action="retire" class="concept-management-section"><h3>${retired?'Replace values on existing records':'Retire term'}</h3><p class="muted">Retiring prevents new assignments and preserves historical labels. Choose whether to keep existing record values or replace them after reviewing a preview.</p><label>Replacement (optional)<select name="replacement_concept_id"><option value="">No replacement</option>${managementOptions(c.replaced_by_concept_id||'')}</select></label><label><input type="checkbox" name="replace_records" ${retired?'required':''}> Replace values in affected records</label>
+ <div data-replacement-panel hidden><p data-collection-help>Choose which records to update.</p><fieldset data-workspaces>Loading workspaces...</fieldset><button type="button" data-preview-button>Preview affected records</button><p data-preview-status role="status"></p><div data-preview-list></div><p class="muted">A checked replacement updates the reviewed records and retires the term in one transaction. Unchecked retirement leaves existing record values unchanged.</p></div><button>${retired?'Apply replacement':'Retire term'}</button><span class="save-status"></span></form>`}
  <form data-action="delete" class="concept-management-section"><h3>Delete unused term</h3><p class="muted">Record use, narrower terms and references block deletion. The ID stays reserved.</p><label>Enter ${escapeHtml(c.concept_id)}<input name="confirm_id" required autocomplete="off"></label><button class="danger-button">Delete term</button><span class="save-status"></span></form>`;
  bindManagementDrafts(box);
  for(const form of box.querySelectorAll('form'))form.onsubmit=async event=>{
   event.preventDefault();const action=form.dataset.action,status=form.querySelector('.save-status'),buttons=[...box.querySelectorAll('button')];
   if(action!=='dates'&&[...box.querySelectorAll('[data-management-draft]')].some(el=>!form.contains(el)&&el.value!==el.dataset.original)){status.textContent='Save or discard the changes in the other sections first.';return;}
-  if(action==='retire'&&!confirm('Retire this term for new records while preserving existing record labels?'))return;
+  const replaceRecords=action==='retire'&&form.elements.replace_records.checked;
+  const preview=form.replacementPreview;
+  if(replaceRecords&&(!preview||preview.blocked_count)){status.textContent='Generate and review an unblocked replacement preview first.';return;}
+  if(action==='retire'&&!confirm(replaceRecords?`${retired?'Update records for retired term':'Retire'} ${c.en_label||c.concept_id} and update ${preview.count} records in ${preview.schemas.map(replacementWorkspaceLabel).join(', ')}?`:'Retire this term while retaining its existing record values?'))return;
   const body={expected:selectedConcept.version,confirm_id:c.concept_id};
   if(action==='dates')Object.assign(body,managementDates(form));
   if(action==='parent')body.parent_id=form.elements.parent_id.value||null;
-  if(action==='retire')body.replacement_concept_id=form.elements.replacement_concept_id.value||null;
+  if(action==='retire'){
+   body.replacement_concept_id=form.elements.replacement_concept_id.value||null;
+   body.replace_records=replaceRecords;
+   if(replaceRecords){body.schemas=preview.schemas;body.preview_token=preview.preview_token;}
+  }
   if(action==='delete')body.confirm_id=form.elements.confirm_id.value;
   buttons.forEach(b=>b.disabled=true);managementDialog.dataset.saving='true';document.getElementById('closeConceptManagement').disabled=true;status.textContent='Checking and saving...';
   try{
    const result=await api(`/api/vocabularies/${selectedVocabularyCode}/concepts/${encodeURIComponent(c.concept_id)}${action==='delete'?'':'/'+action}`,{method:action==='delete'?'DELETE':action==='retire'?'POST':'PUT',body:JSON.stringify(body)});
+   if(action==='delete')showManagedActionFeedback(`Deleted ${c.en_label||c.label_en||c.concept_id} (${c.concept_id}). No business records were changed. The concept ID stays reserved.`);
+   if(action==='retire')showManagedActionFeedback(result.record_update?`${retired?'Retired term:':'Retired'} ${c.en_label||c.concept_id}. Updated ${result.record_update.record_count} record${result.record_update.record_count===1?'':'s'} in ${result.record_update.schemas.map(replacementWorkspaceLabel).join(', ')}. Change reference: ${result.record_update.operation_id}.`:`Retired ${c.en_label||c.concept_id}. Existing record values were retained.`);
    markManagementSaved(form);selectedConcept.version=result.version||selectedConcept.version;
    if(hasWorkbenchEditorChanges()){status.textContent='Saved. Other unsaved changes remain in this dialog.';return;}
-   managementDialog.close();document.getElementById('showRetiredConcepts').checked=action==='retire';
+   managementDialog.close();document.getElementById('termActionFeedback')?.scrollIntoView({block:'nearest'});document.getElementById('showRetiredConcepts').checked=action==='retire';
    await Promise.all([loadHierarchyTree(),loadVocabularySummary()]);
    if(action==='delete'){selectedConcept=null;document.getElementById('conceptDetail').hidden=true;document.getElementById('conceptEmpty').hidden=false;}
    else await loadConcept(result.concept.concept_id,true);
   }catch(e){status.textContent=e.message;if(action==='delete')form.elements.confirm_id.value='';markEditorDirty();}finally{buttons.forEach(b=>b.disabled=false);delete managementDialog.dataset.saving;document.getElementById('closeConceptManagement').disabled=false;}
  };
  managementDialog.showModal();
+ bindReplacementControls(box,c);
+}
+
+function replacementWorkspaceLabel(schema){return {public:'CAAL records',kg:'Kyrgyzstan workspace',kz:'Kazakhstan workspace',tj:'Tajikistan workspace',tm:'Turkmenistan workspace',uz:'Uzbekistan workspace'}[schema]||'Other workspace';}
+function replacementRecordType(table){return {CAAL_Monuments:'Monuments',CAAL_Archive:'Archive',CAAL_RS3_Line:'Remote sensing lines',CAAL_RS3_Poly:'Remote sensing polygons',CAAL_RS3_Group:'Remote sensing groups',CAAL_Vernacular:'Vernacular buildings',CAAL_Institution:'Institutions',CAAL_Datasets:'Datasets',CAAL_Cartography:'Cartography'}[table]||'Records';}
+function replacementValueLabel(value){if(value==null)return '(empty)';if(Array.isArray(value))return value.map(replacementValueLabel).join('; ');return typeof value==='object'?JSON.stringify(value):String(value);}
+function replacementPreviewRows(preview){
+ return preview.records.flatMap(r=>{
+  const changed=Object.entries(r.changes);
+  if(!changed.length)return [[replacementWorkspaceLabel(r.schema),replacementRecordType(r.table),r.caal_id||`No CAAL ID (internal ID: ${r.record_id})`,'',JSON.stringify(r.before_values),'',r.blocked_reason||'']];
+  return changed.map(([field,v])=>[replacementWorkspaceLabel(r.schema),replacementRecordType(r.table),r.caal_id||`No CAAL ID (internal ID: ${r.record_id})`,field,replacementValueLabel(v.before),replacementValueLabel(v.after),r.blocked_reason||'']);
+ });
+}
+function downloadReplacementPreview(preview){
+ const cell=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
+ const csv=[['Record collection','Record type','CAAL ID','Field','Current value','Proposed value','Review note'],...replacementPreviewRows(preview)].map(row=>row.map(cell).join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.href=url;link.download='term-replacement-preview.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function bindReplacementControls(box,c){
+ const form=box.querySelector('[data-action="retire"]');if(!form)return;
+ const enabled=form.elements.replace_records,panel=form.querySelector('[data-replacement-panel]'),choices=form.querySelector('[data-workspaces]'),status=form.querySelector('[data-preview-status]'),list=form.querySelector('[data-preview-list]');
+ let request=0;enabled.disabled=true;
+ const invalidate=()=>{request++;form.replacementPreview=null;list.innerHTML='';status.textContent=enabled.checked?'Choose the records to include and generate a preview.':'';};
+ enabled.addEventListener('change',()=>{panel.hidden=!enabled.checked;invalidate();});
+ form.elements.replacement_concept_id.addEventListener('change',invalidate);choices.addEventListener('change',invalidate);
+ const code=selectedVocabularyCode;
+ try{
+  const data=await api(`/api/vocabularies/${code}/replacement-options`);if(!form.isConnected)return;
+  form.querySelector('[data-collection-help]').textContent=data.workspaces.includes('public')?'CAAL records are selected by default. Include national workspace records only if needed. Records in collections you do not select keep their original term.':'Choose which available records to update. Records outside the selected collections keep their original term.';
+  choices.innerHTML=data.workspaces.length?[...data.workspaces].sort((a,b)=>a==='public'?-1:b==='public'?1:replacementWorkspaceLabel(a).localeCompare(replacementWorkspaceLabel(b))).map(schema=>`<label><input type="checkbox" name="replacement_workspace" value="${escapeHtml(schema)}" ${schema==='public'?'checked':''}> ${escapeHtml(replacementWorkspaceLabel(schema))}</label>`).join(''):'No record collections are available to this account for replacement.';
+  enabled.disabled=!data.workspaces.length;
+ }catch(e){choices.textContent=e.message;enabled.disabled=true;}
+ form.querySelector('[data-preview-button]').addEventListener('click',async()=>{
+  const schemas=[...choices.querySelectorAll('input:checked')].map(i=>i.value),replacement=form.elements.replacement_concept_id.value;
+  if(!replacement||!schemas.length){status.textContent='Choose a replacement and at least one record collection.';return;}
+  invalidate();const current=++request,button=form.querySelector('[data-preview-button]');button.disabled=true;status.textContent='Checking affected records...';
+  try{
+   const result=await api(`/api/vocabularies/${code}/concepts/${encodeURIComponent(c.concept_id)}/replacement-preview`,{method:'POST',body:JSON.stringify({replacement_concept_id:replacement,schemas})});
+   if(current!==request||!form.isConnected)return;
+   const p=result.preview;form.replacementPreview=p;
+   status.textContent=`${p.count} affected records. ${p.blocked_count?`${p.blocked_count} need manual review; the update is blocked.`:'Review the proposed changes before pressing Retire term.'}`;
+   const rows=replacementPreviewRows(p);
+   list.innerHTML=`<p>Showing ${Math.min(rows.length,100)} of ${rows.length} field changes. <button type="button" data-download-preview>Download full preview (CSV)</button></p><div style="overflow:auto;max-height:24rem"><table class="data-table"><thead><tr>${['Record collection','Record type','CAAL ID','Field','Current','Proposed','Review note'].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,100).map(row=>'<tr>'+row.map(v=>`<td>${escapeHtml(v)}</td>`).join('')+'</tr>').join('')}</tbody></table></div>`;
+   list.querySelector('[data-download-preview]').onclick=()=>downloadReplacementPreview(p);
+  }catch(e){if(current===request)status.textContent=e.message;}finally{button.disabled=false;}
+ });
 }

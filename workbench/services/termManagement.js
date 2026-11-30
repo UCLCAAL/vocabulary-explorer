@@ -124,8 +124,8 @@ async function parent(db,v,id,body,user){
  await audit(db,v,id,'parent',{parent_id:before.parent_id},{parent_id:parent},user);
  return E.detail(db,v,id);
 }
-// Deletion deliberately fails closed. Text values, aliases and historical labels
-// are inspected in every CAAL record table in public/kg/kz, in addition to FKs.
+// Deletion fails closed. Migration 011 checks the mapped selection fields,
+// canonical keys, label history and database references.
 async function checkUsage(db,v,row){
  const history=(await db.query(`SELECT old_values,new_values FROM vocab_workbench.editor_revisions WHERE vocabulary_code=$1 AND concept_id=$2 AND field IN ('preferred','alternative')`,[v.slug,row.concept_id])).rows;
  const aliases=[row.canonical_value,...row.labels.map(l=>l.label),...history.flatMap(h=>[...h.old_values,...h.new_values])].filter(x=>typeof x==='string'&&clean(x));

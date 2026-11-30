@@ -3,7 +3,12 @@ const pool=require('../db');
 const E=require('../services/vocabularyEditor');
 const requireLevel9=require('../middleware/requireLevel9');
 const router=express.Router();router.use(requireLevel9);router.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
-function error(res,e){if(!e.status)console.error('Vocabulary editor request failed:',e.code||e.name);return res.status(e.status||503).json({ok:false,error:e.status?e.message:'Could not load or save this vocabulary. Check migration 006 and database permissions.'});}
+function error(res,e){
+ if(!e.status)console.error('Vocabulary editor request failed:',e.code||e.name);
+ if(e.code==='57014')return res.status(503).json({ok:false,error:'The database query was cancelled, possibly because the usage check timed out. The requested change was not saved. This does not mean the term is used.'});
+ if(e.code==='55P03')return res.status(503).json({ok:false,error:'The usage check could not obtain a database lock. The requested change was not saved. Try again when record editing is less busy.'});
+ return res.status(e.status||503).json({ok:false,error:e.status?e.message:'Could not load or save this vocabulary. Check database permissions and the service log.'});
+}
 const get=work=>async(req,res)=>{try{return res.json({ok:true,...await work(req)});}catch(e){return error(res,e);}};
 const transaction=work=>async(req,res)=>{let client;try{client=await pool.connect();await client.query('BEGIN');await client.query("SET LOCAL lock_timeout='5s'");await client.query("SET LOCAL statement_timeout='20s'");const data=await work(req,client);await client.query('COMMIT');return res.json({ok:true,...data});}catch(e){if(client)await client.query('ROLLBACK').catch(()=>{});return error(res,e);}finally{client?.release();}};
 router.get('/catalog',get(async()=>{

@@ -1,5 +1,6 @@
 const express = require("express");
 const pool = require("../db");
+const { addGettyScopeNoteSuggestions } = require("../services/reviewGetty");
 const router = express.Router();
 // Mounted after requireLevel9 in vocabularies.js.
 const LANGS = ["en", "ru", "zh", "kk", "ky", "tg", "tk", "uz"];
@@ -77,16 +78,17 @@ router.get("/review", async (req, res) => {
         GROUP BY concept_id
       ), definitions AS (
         SELECT concept_id,
-          min(NULLIF(btrim(note), '')) FILTER (WHERE lang = $1) AS definition,
-          count(*) FILTER (WHERE lang = $1)::int AS definition_count,
-          min(NULLIF(btrim(note), '')) FILTER (WHERE lang = $2) AS reference_definition
+          min(NULLIF(btrim(note), '')) FILTER (WHERE lang = $1 AND lower(note_type) = 'definition') AS definition,
+          count(*) FILTER (WHERE lang = $1 AND lower(note_type) = 'definition')::int AS definition_count,
+          bool_or(NULLIF(btrim(note), '') IS NOT NULL) FILTER (WHERE lang = $1 AND lower(note_type) = 'scopenote') AS has_scope_note,
+          min(NULLIF(btrim(note), '')) FILTER (WHERE lang = $2 AND lower(note_type) = 'definition') AS reference_definition
         FROM public.concept_notes_curated
-        WHERE lower(COALESCE(note_type, '')) = 'definition' AND lang IN ($1, $2)
+        WHERE lower(note_type) IN ('definition', 'scopenote') AND lang IN ($1, $2)
         GROUP BY concept_id
       )
       SELECT c.concept_id, c.parent_id, c.level, c.en_label,
              l.preferred_label, COALESCE(l.label_count, 0) AS label_count,
-             l.reference_label, COALESCE(l.alternative_labels, '[]'::jsonb) AS alternative_labels, d.definition, d.reference_definition,
+             l.reference_label, COALESCE(l.alternative_labels, '[]'::jsonb) AS alternative_labels, d.definition, d.reference_definition, d.has_scope_note,
              COALESCE(d.definition_count, 0) AS definition_count
       FROM public.concepts_curated c
       LEFT JOIN labels l ON l.concept_id = c.concept_id
@@ -121,7 +123,7 @@ router.get("/review", async (req, res) => {
     });
     return res.json({ ok: true, language, reference_language: referenceLanguage, counts, matched: matches.length, offset, limit,
       coverage:rows.map(r=>({concept_id:r.concept_id,missing_label:r.missing_label,missing_definition:r.missing_definition,conflict:r.conflict})),
-      rows: matches.slice(offset, offset + limit) });
+      rows: await addGettyScopeNoteSuggestions(pool, "site-types", matches.slice(offset, offset + limit), language) });
   } catch (error) {
     console.error("Site Types Review failed:", error);
     return res.status(500).json({ ok: false, error: "Could not audit Site Types translations" });

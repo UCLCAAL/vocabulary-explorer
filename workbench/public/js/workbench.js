@@ -826,6 +826,15 @@ function renderDetail() {
 }
 
 function renderDetailContent() {
+  if (selectedDetailTab === "matches" && selectedConcept) {
+    const container = document.getElementById("detailContent");
+    container.replaceChildren();
+    const panel = document.createElement("section");
+    panel.setAttribute("aria-label", "Saved Getty AAT matches");
+    container.appendChild(panel);
+    renderConceptMatches(panel, selectedConcept.concept.concept_id);
+    return;
+  }
   if(isGenericVocabulary()&&selectedConcept)return renderGenericDetail();
   const container = document.getElementById("detailContent");
   if (!selectedConcept) return;

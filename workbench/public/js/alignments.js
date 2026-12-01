@@ -15,6 +15,24 @@ function alignmentGettyLink(uri,label){
   const id=/^http:\/\/vocab\.getty\.edu\/aat\/([0-9]{9})$/.exec(String(uri))?.[1];
   return id?`<a href="https://vocab.getty.edu/aat/${id}" target="_blank" rel="noopener">${alignmentEscape(label||id)}</a>`:alignmentEscape(label||uri);
 }
+async function renderConceptMatches(panel, conceptId) {
+  panel.textContent = "Loading saved Getty AAT matches…";
+  try {
+    const { rows } = await api(`${ALIGNMENT_API}/source/${encodeURIComponent(conceptId)}`);
+    if (!panel.isConnected) return;
+    panel.innerHTML = rows.length ? `<h3>Getty AAT matches</h3>
+      <p class="muted">Use Alignments to add or review a match.</p>
+      <table class="data-table"><thead><tr><th>Getty AAT concept</th><th>Relationship</th><th>Status</th></tr></thead>
+      <tbody>${rows.map(row => `<tr>
+        <td>${alignmentGettyLink(row.target_uri, row.target_label)}</td>
+        <td>${escapeHtml(alignmentRelation(row.relation))}</td>
+        <td>${escapeHtml(alignmentStatus(row.status))}</td>
+      </tr>`).join("")}</tbody></table>` : '<p class="empty-state">No saved Getty AAT matches for this concept.</p>';
+  } catch (error) {
+    if (panel.isConnected) panel.textContent = error.message;
+  }
+}
+
 function resetAlignments(){
   alignmentState.sourceRequest++;alignmentState.targetRequest++;alignmentState.searchRequest++;alignmentState.listRequest++;alignmentState.coverageRequest++;
   Object.assign(alignmentState,{source:null,target:null,rows:[],liveRows:[],candidates:[],coverage:[],coverageReady:false,offset:0,total:0,dirty:false,decision:null,user:null});

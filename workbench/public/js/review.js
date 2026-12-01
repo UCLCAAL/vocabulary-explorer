@@ -106,7 +106,7 @@ async function loadReview() {
           ${!row.reference_label ? `<div class="muted">No ${referenceName} label; English label or ID shown.</div>` : ""}
           <details class="review-reference" open><summary>${referenceName} definition</summary><p>${escapeHtml(row.reference_definition || `No ${referenceName} definition stored.`)}</p></details>
           <div class="review-concept-actions"><button class="secondary" type="button" data-review-open="${id}">Open concept</button>${!isGenericVocabulary()?`<button class="secondary" type="button" data-review-usage="${id}">Find records using this type</button>`:""}</div>
-          </td><td>${editor("label", row.preferred_label, row.label_count)}${renderReviewAlternatives(row, languageName)}</td><td>${editor("definition", row.definition, row.definition_count)}</td></tr>`;
+          </td><td>${editor("label", row.preferred_label, row.label_count)}${renderReviewAlternatives(row, languageName)}</td><td>${editor("definition", row.definition, row.definition_count)}${renderGettyScopeNoteSuggestions(row.getty_suggestions, languageName)}</td></tr>`;
       }).join("")}</tbody></table>` : '<p class="empty-state">No concepts match these filters.</p>';
     status.textContent = "";
     document.getElementById("reviewPrevious").disabled = reviewOffset === 0;
@@ -122,6 +122,19 @@ async function loadReview() {
     document.getElementById("reviewPrevious").disabled = true;
     document.getElementById("reviewNext").disabled = true;
   }
+}
+
+function renderGettyScopeNoteSuggestions(suggestions, languageName) {
+  if (!suggestions?.length) return "";
+  return `<details class="review-reference" data-review-getty open>
+    <summary>Getty AAT scope-note suggestions</summary>
+    ${suggestions.map(match => `<div>
+      <strong>${alignmentGettyLink(match.uri, match.label)}</strong> <span class="muted">Exact match</span>
+      ${match.notes.length ? match.notes.map(note => `<p>${escapeHtml(note)}</p>`).join("") :
+        `<p class="muted">No ${escapeHtml(languageName)} scope note in the saved Getty record.</p>`}
+    </div>`).join("")}
+    <p class="muted">Source: J. Paul Getty Trust, Getty Research Institute, Art &amp; Architecture Thesaurus (AAT).</p>
+  </details>`;
 }
 
 function bindReviewEditors(filters) {
@@ -147,6 +160,7 @@ function bindReviewEditors(filters) {
       input.dataset.original = value;
       form.querySelector(".review-field-state").textContent = field === "label" ? "Preferred" : "Definition";
       status.textContent = "Saved";
+      if (field === "definition") form.parentElement.querySelector("[data-review-getty]")?.remove();
       updateReviewDirty();
       try {
         const data = await api(`/api/vocabularies/site-types/review?${new URLSearchParams({ ...filters, limit: 1 })}`);

@@ -1,6 +1,7 @@
 const express=require('express');
 const pool=require('../db');
 const E=require('../services/vocabularyEditor');
+const {addGettyScopeNoteSuggestions}=require('../services/reviewGetty');
 const requireLevel9=require('../middleware/requireLevel9');
 const router=express.Router();router.use(requireLevel9);router.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
 function error(res,e){
@@ -48,6 +49,7 @@ router.get('/:vocabulary/review',get(async req=>{
  const all=(await E.list(pool,req.editorVocabulary)).filter(c=>c.lifecycle_status!=='retired');
  const rs=all.map(r=>{const pref=l=>r.labels.find(x=>x.lang===l&&x.status==='preferred')?.label;return {concept_id:r.concept_id,parent_id:r.parent_id,level:r.level,en_label:r.en_label,preferred_label:pref(language),reference_label:pref(ref),
  label_count:Number(Boolean(pref(language))),definition:r.definitions.find(x=>x.lang===language)?.note,reference_definition:r.definitions.find(x=>x.lang===ref)?.note,
+ has_scope_note:r.scope_notes.some(x=>x.lang===language&&x.note?.trim()),
  definition_count:r.definitions.filter(x=>x.lang===language).length,alternative_labels:r.labels.filter(x=>x.lang===language&&x.status==='alt'),
  missing_label:!pref(language),missing_definition:!r.definitions.some(x=>x.lang===language),conflict:r.definitions.filter(x=>x.lang===language).length>1,version:r.version};});
  let scoped=rs;const selected=E.clean(req.query.branch||req.query.concept_id);
@@ -57,7 +59,7 @@ router.get('/:vocabulary/review',get(async req=>{
  for(const r of scoped){counts.missing_label+=+r.missing_label;counts.missing_definition+=+r.missing_definition;counts.missing_both+=+(r.missing_label&&r.missing_definition);counts.missing_any+=+(r.missing_label||r.missing_definition);counts.conflicts+=+r.conflict;}
  const matches=scoped.filter(r=>filter==='all'||filter==='any'&&(r.missing_label||r.missing_definition)||filter==='label'&&r.missing_label||filter==='definition'&&r.missing_definition||filter==='both'&&r.missing_label&&r.missing_definition||filter==='conflicts'&&r.conflict);
  const offset=Math.max(0,parseInt(req.query.offset)||0),limit=Math.min(50,Math.max(1,parseInt(req.query.limit)||25));
- return {counts,matched:matches.length,rows:matches.slice(offset,offset+limit),coverage:rs,offset,limit};
+ return {counts,matched:matches.length,rows:await addGettyScopeNoteSuggestions(pool,req.editorVocabulary.slug,matches.slice(offset,offset+limit),language),coverage:rs,offset,limit};
 }));
 const M=require('../services/termManagement');
 router.get('/:vocabulary/replacement-options',get(req=>M.replacementOptions(pool,req.editorVocabulary,req.session.workbenchSession.user)));

@@ -811,6 +811,9 @@ document.querySelectorAll(".detail-tab").forEach((button) => {
 
 function renderDetail() {
   renderDetailContent();
+  if (selectedConcept && ["definitions", "scope-notes"].includes(selectedDetailTab)) {
+    renderConceptGettySuggestions(document.getElementById("detailContent"), selectedConcept);
+  }
   if (selectedConcept?.concept?.lifecycle_status === "retired") {
     const container = document.getElementById("detailContent");
     container.querySelectorAll("input, textarea, select, button").forEach(control => {
@@ -1499,6 +1502,7 @@ function renderDefinitionsEditor(notes) {
                 class="save-status"
                 data-note-status="${escapeHtml(lang)}"
               ></div>
+              <div data-concept-getty-language="${escapeHtml(lang)}"></div>
             </div>
 
             <button
@@ -1610,6 +1614,7 @@ function renderScopeNotesEditor(notes) {
                 class="save-status"
                 data-scope-note-status="${escapeHtml(lang)}"
               ></div>
+              <div data-concept-getty-language="${escapeHtml(lang)}"></div>
             </div>
 
             <button

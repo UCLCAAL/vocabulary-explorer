@@ -1,6 +1,6 @@
 let allLanguageReviewCoverage=new Map(),overviewRequest=0;
 function initialiseReviewOverview(){
- const block=document.createElement('section');block.className='card review-overview';block.style.marginBottom='1rem';block.innerHTML='<details id="reviewOverviewDetails" open><summary><strong>All thesauri: translation coverage</strong></summary><p class="muted">Missing preferred labels and definitions across all eight languages. Counts are concept-language entries.</p><button type="button" class="secondary" id="reviewOverviewRefresh">Refresh overview</button><p id="reviewOverviewStatus" role="status"></p><div id="reviewOverviewTable" class="review-table-wrap"></div></details>';
+ const block=document.createElement('section');block.className='card review-overview';block.style.marginBottom='1rem';block.innerHTML='<details id="reviewOverviewDetails"><summary><strong>All thesauri: translation coverage</strong></summary><p class="muted">Missing preferred labels and definitions across all eight languages. Counts are concept-language entries.</p><button type="button" class="secondary" id="reviewOverviewRefresh">Refresh overview</button><p id="reviewOverviewStatus" role="status"></p><div id="reviewOverviewTable" class="review-table-wrap"></div></details>';
  document.getElementById('reviewView').prepend(block);
  document.getElementById('reviewOverviewRefresh').addEventListener('click',refreshReviewOverview);
 }

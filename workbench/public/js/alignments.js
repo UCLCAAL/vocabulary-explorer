@@ -33,6 +33,42 @@ async function renderConceptMatches(panel, conceptId) {
   }
 }
 
+async function renderConceptGettySuggestions(container, concept) {
+  const languagesWithText = new Set(
+    [...(concept.definitions || []), ...(concept.scope_notes || [])]
+      .filter(row => row.note?.trim()).map(row => row.lang)
+  );
+  const fields = Array.from(container.querySelectorAll("[data-concept-getty-language]"));
+  for (const field of fields) field.replaceChildren();
+  const gaps = fields.filter(field => !languagesWithText.has(field.dataset.conceptGettyLanguage));
+  if (!gaps.length || concept.concept.lifecycle_status === "retired") return;
+
+  const vocabulary = selectedVocabularyCode;
+  try {
+    const { rows } = await api(`${ALIGNMENT_API}/source/${encodeURIComponent(concept.concept.concept_id)}`);
+    if (vocabulary !== selectedVocabularyCode || concept !== selectedConcept) return;
+    const matches = rows.filter(row => row.relation === "exactMatch" && row.status === "accepted"
+      && !row.candidate_snapshot?.deprecated);
+    for (const field of gaps) {
+      const lang = field.dataset.conceptGettyLanguage;
+      if (!field.isConnected || [...(concept.definitions || []), ...(concept.scope_notes || [])]
+        .some(row => row.lang === lang && row.note?.trim())) continue;
+      const suggestions = matches.map(row => {
+        const raw = row.candidate_snapshot?.definitions;
+        const notes = (Array.isArray(raw) ? raw : [])
+          .filter(note => typeof note?.language === "string" && note.language.toLowerCase().split("-")[0] === lang
+            && typeof note.text === "string" && note.text.trim())
+          .map(note => ({ language: note.language.toLowerCase(), text: note.text.trim() }));
+        return { uri: row.target_uri, label: row.target_label, notes };
+      }).filter(match => match.notes.length);
+      const languageName = LANGUAGES.find(([code]) => code === lang)?.[1] || lang;
+      field.innerHTML = renderGettyScopeNoteSuggestions(suggestions, languageName);
+    }
+  } catch {
+    // Definition and scope-note editing remain available if alignments cannot be loaded.
+  }
+}
+
 function resetAlignments(){
   alignmentState.sourceRequest++;alignmentState.targetRequest++;alignmentState.searchRequest++;alignmentState.listRequest++;alignmentState.coverageRequest++;
   Object.assign(alignmentState,{source:null,target:null,rows:[],liveRows:[],candidates:[],coverage:[],coverageReady:false,offset:0,total:0,dirty:false,decision:null,user:null});

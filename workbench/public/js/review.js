@@ -130,7 +130,7 @@ function renderGettyScopeNoteSuggestions(suggestions, languageName) {
     <summary>Getty AAT scope-note suggestions</summary>
     ${suggestions.map(match => `<div>
       <strong>${alignmentGettyLink(match.uri, match.label)}</strong> <span class="muted">Exact match</span>
-      ${match.notes.length ? match.notes.map(note => `<p>${escapeHtml(note)}</p>`).join("") :
+      ${match.notes.length ? match.notes.map(note => `<p><span class="muted">${escapeHtml(note.language)}</span> <span lang="${escapeHtml(note.language)}">${escapeHtml(note.text)}</span></p>`).join("") :
         `<p class="muted">No ${escapeHtml(languageName)} scope note in the saved Getty record.</p>`}
     </div>`).join("")}
     <p class="muted">Source: J. Paul Getty Trust, Getty Research Institute, Art &amp; Architecture Thesaurus (AAT).</p>

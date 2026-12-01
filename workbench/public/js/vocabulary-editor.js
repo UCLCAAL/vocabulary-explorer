@@ -113,7 +113,7 @@ function renderGenericTextEditor(field){
   return `<label>${label}<input required data-generic-text data-direction="${d}" data-original="${value}" value="${value}" aria-label="${name} ${label}"></label>`;
  }).join(''):'';
  const vals=genericValues(field,lang),multiple=field!=='alternative'&&vals.length>1,value=vals.join('\n'),input=field==='preferred'?`<input data-generic-text data-original="${escapeHtml(value)}" value="${escapeHtml(value)}" aria-label="${name} preferred label">`:`<textarea data-generic-text data-original="${escapeHtml(value)}" rows="${field==='alternative'?2:4}" aria-label="${name} ${escapeHtml(field)}">${escapeHtml(value)}</textarea>`;
- return `<form class="editor-row" data-generic-form data-field="${field}" data-lang="${lang}" data-expected="${escapeHtml(JSON.stringify(vals))}"><div class="editor-language"><strong>${name}</strong><span>${lang}</span></div><div class="editor-field">${isDirectional?directionalInput:input}<span class="save-status" role="status"></span></div><button type="submit" ${multiple?"disabled title=\"Multiple stored notes need review\"":""}>Save</button></form>`;
+ return `<form class="editor-row" data-generic-form data-field="${field}" data-lang="${lang}" data-expected="${escapeHtml(JSON.stringify(vals))}"><div class="editor-language"><strong>${name}</strong><span>${lang}</span></div><div class="editor-field">${isDirectional?directionalInput:input}<span class="save-status" role="status"></span>${field==='definition'||field==='scopeNote'?`<div data-concept-getty-language="${lang}"></div>`:''}</div><button type="submit" ${multiple?"disabled title=\"Multiple stored notes need review\"":""}>Save</button></form>`;
  }).join('')+'</div>';
 }
 function renderGenericDetail(){
@@ -155,6 +155,7 @@ function renderGenericDetail(){
    const prop=field==='definition'?'definitions':field==='scopeNote'?'scope_notes':'labels';
    selectedConcept[prop]=selectedConcept[prop].filter(r=>!(r.lang===lang&&(field==='preferred'?r.status==='preferred':field==='alternative'?r.status==='alt':true)));
    selectedConcept[prop].push(...vals.map((value,n)=>prop==='labels'?{lang,label:value,status:field==='preferred'?'preferred':'alt',label_id:field+':'+lang+':'+n}:{lang,note:value,note_type:field}));
+   if(prop!=='labels')renderConceptGettySuggestions(container,selectedConcept);
    if(field==='preferred'&&lang==='en'){selectedConcept.concept.en_label=vals[0];document.getElementById('conceptTitle').textContent=vals[0];}
    await Promise.all([loadVocabularySummary(),loadHierarchyTree()]);
   }catch(e){status.textContent=e.message;}finally{b.disabled=false;}

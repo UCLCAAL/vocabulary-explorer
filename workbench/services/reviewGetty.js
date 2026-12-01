@@ -28,12 +28,13 @@ async function addGettyScopeNoteSuggestions(pool, vocabulary, rows, language) {
     const candidate = match.candidate_snapshot || {};
     if (candidate.deprecated) continue;
     const notes = (Array.isArray(candidate.definitions) ? candidate.definitions : [])
-      .filter(note => typeof note?.language === "string" && note.language.toLowerCase() === language && typeof note.text === "string")
-      .map(note => note.text.trim()).filter(Boolean);
+      .filter(note => typeof note?.language === "string" && note.language.toLowerCase().split("-")[0] === language && typeof note.text === "string")
+      .map(note => ({ text: note.text.trim(), language: note.language.toLowerCase() }))
+      .filter(note => note.text);
     (row.getty_suggestions ??= []).push({
       uri: match.target_uri,
       label: match.target_label,
-      notes: [...new Set(notes)]
+      notes: [...new Map(notes.map(note => [JSON.stringify(note), note])).values()]
     });
   }
   return rows;

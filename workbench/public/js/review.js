@@ -106,7 +106,7 @@ async function loadReview() {
           ${!row.reference_label ? `<div class="muted">No ${referenceName} label; English label or ID shown.</div>` : ""}
           <details class="review-reference" open><summary>${referenceName} definition</summary><p>${escapeHtml(row.reference_definition || `No ${referenceName} definition stored.`)}</p></details>
           <div class="review-concept-actions"><button class="secondary" type="button" data-review-open="${id}">Open concept</button>${!isGenericVocabulary()?`<button class="secondary" type="button" data-review-usage="${id}">Find records using this type</button>`:""}</div>
-          </td><td>${editor("label", row.preferred_label, row.label_count)}${renderReviewAlternatives(row, languageName)}</td><td>${editor("definition", row.definition, row.definition_count)}${renderGettyScopeNoteSuggestions(row.getty_suggestions, languageName)}</td></tr>`;
+          </td><td>${editor("label", row.preferred_label, row.label_count)}${renderReviewAlternatives(row, languageName)}</td><td>${editor("definition", row.definition, row.definition_count)}${renderGettyScopeNoteSuggestions(row.getty_suggestions, filters.language, languageName)}</td></tr>`;
       }).join("")}</tbody></table>` : '<p class="empty-state">No concepts match these filters.</p>';
     status.textContent = "";
     document.getElementById("reviewPrevious").disabled = reviewOffset === 0;
@@ -128,7 +128,7 @@ function renderGettyNoteTexts(notes) {
   return notes.map(note => `<p><span class="muted">${escapeHtml(note.language)}</span> <span lang="${escapeHtml(note.language)}">${escapeHtml(note.text)}</span></p>`).join("");
 }
 
-function renderGettyScopeNoteSuggestions(suggestions, languageName) {
+function renderGettyScopeNoteSuggestions(suggestions, language, languageName) {
   if (!suggestions?.length) return "";
   return `<details class="review-reference" data-review-getty open>
     <summary>Getty AAT scope-note suggestions</summary>
@@ -137,11 +137,10 @@ function renderGettyScopeNoteSuggestions(suggestions, languageName) {
       return `<div>
         <strong>${alignmentGettyLink(match.uri, match.label)}</strong> <span class="muted">Exact match</span>
         ${match.notes.length ? renderGettyNoteTexts(match.notes) :
-          `<div data-getty-note-result>
-            <p class="muted" role="status">No ${escapeHtml(languageName)} scope note in the saved Getty record.</p>
+          `${aatId ? `<div data-getty-note-lookup="${aatId}" data-getty-note-language="${escapeHtml(language)}" data-getty-note-language-name="${escapeHtml(languageName)}">
+            <p class="muted" role="status">Checking Getty AAT…</p>
             <div data-getty-live-notes></div>
-            ${aatId ? `<button class="secondary" type="button" data-getty-note-lookup="${aatId}">Check Getty for scope note</button>` : ""}
-          </div>`}
+          </div>` : `<p class="muted">No ${escapeHtml(languageName)} scope note in the saved Getty record.</p>`}`}
       </div>`;
     }).join("")}
     <p class="muted">Source: J. Paul Getty Trust, Getty Research Institute, Art &amp; Architecture Thesaurus (AAT).</p>
@@ -150,8 +149,7 @@ function renderGettyScopeNoteSuggestions(suggestions, languageName) {
 
 function bindReviewEditors(filters) {
   const table = document.getElementById("reviewTable");
-  const languageName = LANGUAGES.find(([code]) => code === filters.language)?.[1] || filters.language;
-  bindGettyScopeNoteLookups(table, filters.language, languageName);
+  loadGettyScopeNoteSuggestions(table);
   table.querySelectorAll("[data-review-alternatives]").forEach(container => bindReviewAlternatives(container, filters));
   table.querySelectorAll("[data-review-input]").forEach(input => input.addEventListener("input", updateReviewDirty));
   table.querySelectorAll("[data-review-save]").forEach(form => form.addEventListener("submit", async event => {

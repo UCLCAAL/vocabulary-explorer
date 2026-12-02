@@ -42,35 +42,49 @@ function gettyScopeNotesForLanguage(candidate, language) {
     .map(note => ({ language: note.language.toLowerCase(), text: note.text.trim() }));
 }
 
-function bindGettyScopeNoteLookups(container, language, languageName) {
-  container.querySelectorAll("[data-getty-note-lookup]").forEach(button => {
-    button.addEventListener("click", async () => {
-      const panel = button.closest("[data-getty-note-result]");
-      const status = panel.querySelector('[role="status"]');
-      button.disabled = true;
-      status.textContent = "Checking Getty AAT…";
-      try {
-        const { candidate } = await api(`${ALIGNMENT_API}/aat/${encodeURIComponent(button.dataset.gettyNoteLookup)}`);
-        if (!panel.isConnected) return;
+const pendingGettyScopeNoteLookups = new Map();
+
+async function loadGettyScopeNoteSuggestions(container) {
+  const lookups = new Map();
+  for (const panel of container.querySelectorAll("[data-getty-note-lookup]")) {
+    const id = panel.dataset.gettyNoteLookup;
+    delete panel.dataset.gettyNoteLookup;
+    if (!lookups.has(id)) lookups.set(id, []);
+    lookups.get(id).push(panel);
+  }
+
+  // Process each visible list in order so a page of results does not flood Getty.
+  for (const [id, panels] of lookups) {
+    if (!panels.some(panel => panel.isConnected)) continue;
+    let lookup = pendingGettyScopeNoteLookups.get(id);
+    if (!lookup) {
+      lookup = api(`${ALIGNMENT_API}/aat/${encodeURIComponent(id)}`)
+        .finally(() => pendingGettyScopeNoteLookups.delete(id));
+      pendingGettyScopeNoteLookups.set(id, lookup);
+    }
+    try {
+      const { candidate } = await lookup;
+      for (const panel of panels) {
+        if (!panel.isConnected) continue;
+        const status = panel.querySelector('[role="status"]');
         if (candidate.deprecated) {
           status.textContent = "Getty has retired this AAT concept. Review the match in Alignments.";
-          return;
+          continue;
         }
-        const notes = gettyScopeNotesForLanguage(candidate, language);
+        const notes = gettyScopeNotesForLanguage(candidate, panel.dataset.gettyNoteLanguage);
         if (notes.length) {
           status.textContent = "Scope note from Getty AAT";
           panel.querySelector("[data-getty-live-notes]").innerHTML = renderGettyNoteTexts(notes);
-          button.hidden = true;
         } else {
-          status.textContent = `Getty did not return a ${languageName} scope note for this concept.`;
+          status.textContent = `Getty did not return a ${panel.dataset.gettyNoteLanguageName} scope note for this concept.`;
         }
-      } catch (error) {
-        if (panel.isConnected) status.textContent = `Could not check Getty: ${error.message}`;
-      } finally {
-        button.disabled = false;
       }
-    });
-  });
+    } catch (error) {
+      for (const panel of panels) {
+        if (panel.isConnected) panel.querySelector('[role="status"]').textContent = `Could not check Getty: ${error.message}`;
+      }
+    }
+  }
 }
 
 async function renderConceptGettySuggestions(container, concept) {
@@ -98,9 +112,9 @@ async function renderConceptGettySuggestions(container, concept) {
         notes: gettyScopeNotesForLanguage(row.candidate_snapshot, lang)
       }));
       const languageName = LANGUAGES.find(([code]) => code === lang)?.[1] || lang;
-      field.innerHTML = renderGettyScopeNoteSuggestions(suggestions, languageName);
-      bindGettyScopeNoteLookups(field, lang, languageName);
+      field.innerHTML = renderGettyScopeNoteSuggestions(suggestions, lang, languageName);
     }
+    loadGettyScopeNoteSuggestions(container);
   } catch {
     // Definition and scope-note editing remain available if alignments cannot be loaded.
   }

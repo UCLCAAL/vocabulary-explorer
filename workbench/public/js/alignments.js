@@ -33,6 +33,46 @@ async function renderConceptMatches(panel, conceptId) {
   }
 }
 
+function gettyScopeNotesForLanguage(candidate, language) {
+  const notes = candidate?.definitions;
+  return (Array.isArray(notes) ? notes : [])
+    .filter(note => typeof note?.language === "string"
+      && note.language.toLowerCase().split("-")[0] === language
+      && typeof note.text === "string" && note.text.trim())
+    .map(note => ({ language: note.language.toLowerCase(), text: note.text.trim() }));
+}
+
+function bindGettyScopeNoteLookups(container, language, languageName) {
+  container.querySelectorAll("[data-getty-note-lookup]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const panel = button.closest("[data-getty-note-result]");
+      const status = panel.querySelector('[role="status"]');
+      button.disabled = true;
+      status.textContent = "Checking Getty AAT…";
+      try {
+        const { candidate } = await api(`${ALIGNMENT_API}/aat/${encodeURIComponent(button.dataset.gettyNoteLookup)}`);
+        if (!panel.isConnected) return;
+        if (candidate.deprecated) {
+          status.textContent = "Getty has retired this AAT concept. Review the match in Alignments.";
+          return;
+        }
+        const notes = gettyScopeNotesForLanguage(candidate, language);
+        if (notes.length) {
+          status.textContent = "Scope note from Getty AAT";
+          panel.querySelector("[data-getty-live-notes]").innerHTML = renderGettyNoteTexts(notes);
+          button.hidden = true;
+        } else {
+          status.textContent = `Getty did not return a ${languageName} scope note for this concept.`;
+        }
+      } catch (error) {
+        if (panel.isConnected) status.textContent = `Could not check Getty: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
+}
+
 async function renderConceptGettySuggestions(container, concept) {
   const languagesWithText = new Set(
     [...(concept.definitions || []), ...(concept.scope_notes || [])]
@@ -53,16 +93,13 @@ async function renderConceptGettySuggestions(container, concept) {
       const lang = field.dataset.conceptGettyLanguage;
       if (!field.isConnected || [...(concept.definitions || []), ...(concept.scope_notes || [])]
         .some(row => row.lang === lang && row.note?.trim())) continue;
-      const suggestions = matches.map(row => {
-        const raw = row.candidate_snapshot?.definitions;
-        const notes = (Array.isArray(raw) ? raw : [])
-          .filter(note => typeof note?.language === "string" && note.language.toLowerCase().split("-")[0] === lang
-            && typeof note.text === "string" && note.text.trim())
-          .map(note => ({ language: note.language.toLowerCase(), text: note.text.trim() }));
-        return { uri: row.target_uri, label: row.target_label, notes };
-      }).filter(match => match.notes.length);
+      const suggestions = matches.map(row => ({
+        uri: row.target_uri, label: row.target_label,
+        notes: gettyScopeNotesForLanguage(row.candidate_snapshot, lang)
+      }));
       const languageName = LANGUAGES.find(([code]) => code === lang)?.[1] || lang;
       field.innerHTML = renderGettyScopeNoteSuggestions(suggestions, languageName);
+      bindGettyScopeNoteLookups(field, lang, languageName);
     }
   } catch {
     // Definition and scope-note editing remain available if alignments cannot be loaded.

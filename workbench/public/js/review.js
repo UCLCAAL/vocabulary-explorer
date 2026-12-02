@@ -124,21 +124,34 @@ async function loadReview() {
   }
 }
 
+function renderGettyNoteTexts(notes) {
+  return notes.map(note => `<p><span class="muted">${escapeHtml(note.language)}</span> <span lang="${escapeHtml(note.language)}">${escapeHtml(note.text)}</span></p>`).join("");
+}
+
 function renderGettyScopeNoteSuggestions(suggestions, languageName) {
   if (!suggestions?.length) return "";
   return `<details class="review-reference" data-review-getty open>
     <summary>Getty AAT scope-note suggestions</summary>
-    ${suggestions.map(match => `<div>
-      <strong>${alignmentGettyLink(match.uri, match.label)}</strong> <span class="muted">Exact match</span>
-      ${match.notes.length ? match.notes.map(note => `<p><span class="muted">${escapeHtml(note.language)}</span> <span lang="${escapeHtml(note.language)}">${escapeHtml(note.text)}</span></p>`).join("") :
-        `<p class="muted">No ${escapeHtml(languageName)} scope note in the saved Getty record.</p>`}
-    </div>`).join("")}
+    ${suggestions.map(match => {
+      const aatId = /^https?:\/\/vocab\.getty\.edu\/aat\/([0-9]{9})$/.exec(match.uri)?.[1];
+      return `<div>
+        <strong>${alignmentGettyLink(match.uri, match.label)}</strong> <span class="muted">Exact match</span>
+        ${match.notes.length ? renderGettyNoteTexts(match.notes) :
+          `<div data-getty-note-result>
+            <p class="muted" role="status">No ${escapeHtml(languageName)} scope note in the saved Getty record.</p>
+            <div data-getty-live-notes></div>
+            ${aatId ? `<button class="secondary" type="button" data-getty-note-lookup="${aatId}">Check Getty for scope note</button>` : ""}
+          </div>`}
+      </div>`;
+    }).join("")}
     <p class="muted">Source: J. Paul Getty Trust, Getty Research Institute, Art &amp; Architecture Thesaurus (AAT).</p>
   </details>`;
 }
 
 function bindReviewEditors(filters) {
   const table = document.getElementById("reviewTable");
+  const languageName = LANGUAGES.find(([code]) => code === filters.language)?.[1] || filters.language;
+  bindGettyScopeNoteLookups(table, filters.language, languageName);
   table.querySelectorAll("[data-review-alternatives]").forEach(container => bindReviewAlternatives(container, filters));
   table.querySelectorAll("[data-review-input]").forEach(input => input.addEventListener("input", updateReviewDirty));
   table.querySelectorAll("[data-review-save]").forEach(form => form.addEventListener("submit", async event => {

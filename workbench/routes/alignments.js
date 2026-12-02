@@ -89,7 +89,7 @@ function makeRouter({pool=defaultPool,getty=createGettyClient(pool)}={}) {
       const rows=result.rows.map(r=>({...r,state:r.accepted?'mapped':r.proposed?'awaiting':'unmapped'}));
       return res.json({ok:true,rows,counts:{total:rows.length,
         unmapped:rows.filter(r=>r.state==='unmapped').length,
-        awaiting:rows.filter(r=>r.state==='awaiting').length,mapped:rows.filter(r=>r.state==='mapped').length}});
+        awaiting:rows.filter(r=>r.proposed>0).length,mapped:rows.filter(r=>r.accepted>0).length}});
     }catch(e){return sendError(res,e);}
   });
   // All live mappings for a selected source, independent of list filters/pagination.

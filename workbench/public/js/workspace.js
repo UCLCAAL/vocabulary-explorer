@@ -86,11 +86,18 @@ async function searchWorkspaceTerms(query,request){
   }
 }
 
+function alignmentCoverageMatches(row,filter){
+  if(!filter)return true;
+  if(filter==="mapped")return Number(row.accepted)>0;
+  if(filter==="awaiting")return Number(row.proposed)>0;
+  return filter==="unmapped"&&!(Number(row.accepted)>0)&&!(Number(row.proposed)>0);
+}
+
 function workspaceTreeFilterIds(){
   if(workbenchTab!=="alignments" || !alignmentState.coverageReady)return null;
   const filter=document.getElementById("alignmentCoverageFilter").value;
   if(!filter)return null;
-  const ids=new Set(alignmentState.coverage.filter(r=>r.state===filter).map(r=>r.concept_id));
+  const ids=new Set(alignmentState.coverage.filter(r=>alignmentCoverageMatches(r,filter)).map(r=>r.concept_id));
   if(alignmentState.coverage.some(r=>r.concept_id===workspaceSelectedId))ids.add(workspaceSelectedId);
   for(const id of [...ids]){
     let node=hierarchyById.get(id);const seen=new Set();
@@ -103,10 +110,14 @@ function workspaceConceptBadge(id){
   if(workbenchTab==="alignments"){
     const row=alignmentState.coverage.find(r=>r.concept_id===id);
     if(!row)return "";
-    const title={unmapped:"No mapping",awaiting:"Awaiting approval",mapped:"Mapped"}[row.state];
+    const statuses=[];
+    if(Number(row.accepted)>0)statuses.push(["mapped","Mapped"]);
+    if(Number(row.proposed)>0)statuses.push(["awaiting","Awaiting approval"]);
+    if(!statuses.length)statuses.push(["unmapped","No mapping"]);
+    const title=statuses.map(([,label])=>label).join(" · ");
     const filter=document.getElementById("alignmentCoverageFilter").value;
-    if(filter&&row.state!==filter)return `<span class="tree-coverage tree-coverage-context">${id===workspaceSelectedId?`Selected · ${escapeHtml(title)}`:'Parent branch'}</span>`;
-    return `<span class="tree-coverage tree-coverage-${row.state}">${escapeHtml(title)}</span>`;
+    if(filter&&!alignmentCoverageMatches(row,filter))return `<span class="tree-coverage tree-coverage-context">${id===workspaceSelectedId?`Selected · ${escapeHtml(title)}`:'Parent branch'}</span>`;
+    return statuses.map(([state,label])=>`<span class="tree-coverage tree-coverage-${state}">${escapeHtml(label)}</span>`).join("");
   }
   if(workbenchTab==="review"){
     return allLanguageReviewBadge(id);

@@ -127,7 +127,7 @@ function resetAlignments(){
   alignmentEl("alignmentSource").innerHTML='<option value="">Choose a concept</option>';
   alignmentEl("alignmentSourceDetail").innerHTML='<p class="muted">Choose a CAAL concept to compare with AAT.</p>';
   for(const id of ["alignmentCandidates","alignmentTargetDetail","alignmentSaved","alignmentCounts","alignmentSourceMappings","alignmentCoverageCounts"]) alignmentEl(id).innerHTML="";
-  alignmentEl("alignmentCoverageFilter").value="";alignmentEl("alignmentCoverageStatus").textContent="";alignmentEl("alignmentCandidateSort").value="suggested";
+  alignmentEl("alignmentCoverageFilter").value="";alignmentEl("alignmentCoverageStatus").textContent="Concepts with accepted and proposed alignments appear under both Mapped and Awaiting approval.";alignmentEl("alignmentCandidateSort").value="suggested";
   for(const id of ["alignmentSearch","alignmentSearchStatus","alignmentListStatus","alignmentPage"]) {
     if(id==="alignmentSearch") alignmentEl(id).value="";else alignmentEl(id).textContent="";
   }
@@ -161,7 +161,7 @@ async function loadAlignmentCoverage(){
   try{
     const data=await api(`${ALIGNMENT_API}/coverage`);if(request!==alignmentState.coverageRequest)return;
     alignmentState.coverage=data.rows;alignmentState.coverageReady=true;
-    alignmentEl("alignmentCoverageStatus").textContent="";
+    alignmentEl("alignmentCoverageStatus").textContent="Concepts with accepted and proposed alignments appear under both Mapped and Awaiting approval.";
     alignmentEl("alignmentCoverageCounts").innerHTML=[["","All concepts",data.counts.total],["unmapped","No mapping",data.counts.unmapped],["awaiting","Awaiting approval",data.counts.awaiting],["mapped","Mapped",data.counts.mapped]].map(([key,label,count])=>`<button type="button" data-coverage-filter="${key}" class="${alignmentEl('alignmentCoverageFilter').value===key?'active':''}">${label} <strong>${count}</strong></button>`).join("");
     alignmentEl("alignmentCoverageCounts").querySelectorAll("[data-coverage-filter]").forEach(b=>b.addEventListener("click",()=>{alignmentEl("alignmentCoverageFilter").value=b.dataset.coverageFilter;applyAlignmentCoverageFilter();}));
     renderHierarchyTree();
@@ -170,7 +170,7 @@ async function loadAlignmentCoverage(){
 function applyAlignmentCoverageFilter(){
   const filter=alignmentEl("alignmentCoverageFilter").value;
   alignmentEl("alignmentCoverageCounts").querySelectorAll("[data-coverage-filter]").forEach(b=>b.classList.toggle("active",b.dataset.coverageFilter===filter));
-  if(filter){for(const r of alignmentState.coverage.filter(r=>r.state===filter))expandPathToConcept(r.concept_id);}
+  if(filter){for(const r of alignmentState.coverage.filter(r=>alignmentCoverageMatches(r,filter)))expandPathToConcept(r.concept_id);}
   renderHierarchyTree();
 }
 function renderSourceLiveMappings(){

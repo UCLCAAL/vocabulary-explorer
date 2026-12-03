@@ -169,9 +169,9 @@
   }
 
   const chronologyCopy = {
-    en: {start: 'Start year', end: 'End year', range: 'Recorded date range', bce: 'BCE', ce: 'CE'},
-    ru: {start: 'Начало периода', end: 'Конец периода', range: 'Указанный диапазон дат', bce: 'до н. э.', ce: 'н. э.'},
-    zh: {start: '起始年份', end: '结束年份', range: '记录的年代范围', bce: '公元前', ce: '公元'}
+    en: {start: 'Start year', end: 'End year', range: 'Recorded date range', chronology: 'Chronology', english: 'English', bce: 'BCE', ce: 'CE'},
+    ru: {start: 'Начало периода', end: 'Конец периода', range: 'Указанный диапазон дат', chronology: 'Хронология', english: 'английский', bce: 'до н. э.', ce: 'н. э.'},
+    zh: {start: '起始年份', end: '结束年份', range: '记录的年代范围', chronology: '年代说明', english: '英语', bce: '公元前', ce: '公元'}
   };
   const rdfNs = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
   const caalNs = 'https://vocab.uclcaal.org/ns/';
@@ -309,6 +309,15 @@
     };
     const concept = about(uri);
     const range = literal(concept, caalNs, 'dateRangeLabel');
+    const scopeNotes = {};
+    for (const node of properties(concept, skosNs, 'scopeNote')) {
+      if (node.children.length || node.hasAttributeNS(rdfNs, 'resource')) continue;
+      const lang = node.getAttributeNS(xmlNs, 'lang')?.toLowerCase();
+      const text = node.textContent.trim();
+      if (!lang || !text) continue;
+      if (!scopeNotes[lang]) scopeNotes[lang] = [];
+      if (!scopeNotes[lang].includes(text)) scopeNotes[lang].push(text);
+    }
     const temporal = 'http://purl.org/dc/terms/';
     const ownedExtent = uri + '#temporal-extent';
     const hasPublishedBounds = properties(concept, temporal, 'temporal').some(node =>
@@ -318,7 +327,7 @@
       // The concept response may omit linked instants. The publisher writes these
       // signed year literals alongside OWL-Time, so they remain available here.
       return {start: year(literal(concept, caalNs, 'startYear')),
-        end: year(literal(concept, caalNs, 'endYear')), range};
+        end: year(literal(concept, caalNs, 'endYear')), range, scopeNotes};
     }
     // The legacy numbers were derived from prose. Only use them when the written
     // range confirms both years and their eras; leave century, BP, and conflicting
@@ -344,8 +353,20 @@
     return {
       start: bound('hasBeginning') ?? legacyStart,
       end: bound('hasEnd') ?? legacyEnd,
-      range
+      range, scopeNotes
     };
+  }
+
+  function periodContentLanguage(cfg) {
+    return String(cfg.content_lang || cfg.lang || 'en').toLowerCase();
+  }
+
+  function periodRangeDisplay(dates, lang) {
+    const notes = dates.scopeNotes || {};
+    const matching = notes[lang]?.length ? lang : null;
+    const chosen = matching || (notes.en?.length ? 'en' : null);
+    return chosen ? {text: notes[chosen].join('\n\n'), lang: chosen, scope: true, fallback: chosen !== lang}
+      : {text: dates.range || '', lang: 'en', scope: false, fallback: false};
   }
 
   function renderPeriodDates(cfg, identity, dates) {
@@ -358,11 +379,22 @@
       return locale === 'zh' ? era + number + '年' : number + ' ' + era;
     };
     const list = el('dl', 'caal-period-dates');
-    list.dataset.chronologyKey = cfg.uri + '|' + cfg.lang;
+    list.dataset.chronologyKey = cfg.uri + '|' + cfg.lang + '|' + periodContentLanguage(cfg);
+    const rangeDisplay = periodRangeDisplay(dates, periodContentLanguage(cfg));
     for (const key of ['start', 'end', 'range']) {
-      if (dates[key] === null || dates[key] === '') continue;
+      const value = key === 'range' ? rangeDisplay.text : dates[key];
+      if (value === null || value === undefined || value === '') continue;
       const field = el('div', 'caal-period-dates__' + key);
-      field.append(el('dt', '', copy[key]), el('dd', '', key === 'range' ? dates[key] : format(dates[key])));
+      const heading = key === 'range' && rangeDisplay.scope
+        ? copy.chronology + (rangeDisplay.fallback ? ' (' + copy.english + ')' : '') : copy[key];
+      const description = el('dd', '', key === 'range' ? value : format(value));
+      if (key === 'range') {
+        description.lang = rangeDisplay.lang;
+        description.style.whiteSpace = 'pre-line';
+        description.style.overflowWrap = 'anywhere';
+        field.style.maxWidth = '100%';
+      }
+      field.append(el('dt', '', heading), description);
       list.append(field);
     }
     if (list.childElementCount) identity.append(list);
@@ -370,13 +402,13 @@
 
   function loadPeriodDates(cfg, identity) {
     const prior = identity?.querySelector('.caal-period-dates');
-    if (prior && prior.dataset.chronologyKey !== cfg?.uri + '|' + cfg?.lang) prior.remove();
+    if (prior && prior.dataset.chronologyKey !== cfg?.uri + '|' + cfg?.lang + '|' + periodContentLanguage(cfg || {})) prior.remove();
     if (cfg?.vocab !== 'caalCulturalPeriods' || !identity) {
       chronology?.controller.abort();
       chronology = null;
       return;
     }
-    if (chronology?.uri === cfg.uri && chronology.lang === cfg.lang) {
+    if (chronology?.uri === cfg.uri) {
       renderPeriodDates(cfg, identity, chronology.dates);
       return;
     }

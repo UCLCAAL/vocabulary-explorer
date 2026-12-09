@@ -453,9 +453,52 @@
     bibliography.before(actions);
   }
 
+  const extentPalette = {political_control:['#3977b5','Political territory'],archaeological_distribution:['#b66a32','Archaeological distribution'],cultural_influence:['#8a56b0','Cultural influence'],chronocultural_region:['#398b76','Chronocultural region'],economic_interaction:['#c5a039','Economic and interaction sphere']};
+  let preview = null, mapLibrary = null;
+  function getMapLibrary() {
+    if (window.maplibregl) return Promise.resolve(window.maplibregl);
+    if (!mapLibrary) mapLibrary = new Promise((resolve,reject)=>{
+      const css=el('link'); css.rel='stylesheet'; css.href='https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css'; document.head.append(css);
+      const script=el('script');script.src='https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js';script.onload=()=>resolve(window.maplibregl);script.onerror=reject;document.head.append(script);
+    });
+    return mapLibrary;
+  }
+  function clearExtentPreview(){if(preview){preview.controller.abort();preview.map?.remove();preview.host.remove();preview=null;}}
+  function loadExtentPreview(cfg,sections){
+    const id=cfg?.uri?.split('/').pop();
+    if(cfg?.vocab!=='caalCulturalPeriods'||!sections||!/^CP-[1-3]-[0-9]{4,8}$/.test(id||'')){clearExtentPreview();return;}
+    if(preview?.id===id&&preview.sections===sections)return;
+    clearExtentPreview();
+    const host=el('section','caal-extent-preview');host.hidden=true;
+    const actions=sections.querySelector('.caal-concept-actions');if(actions)actions.before(host);else sections.append(host);
+    const controller=new AbortController(),request=preview={id,sections,host,controller,map:null};
+    fetch(new URL('/api/public-cultural-period-extents/'+encodeURIComponent(id),viewer),{credentials:'omit',signal:controller.signal})
+      .then(r=>{if(!r.ok)throw Error('Preview unavailable');return r.json();})
+      .then(async data=>{
+        if(preview!==request||!host.isConnected)return;
+        const extents=(data.extents||[]).filter(r=>r.geometry?.type==='MultiPolygon'||r.geometry?.type==='Polygon');
+        if(!extents.length)return;
+        host.hidden=false;host.append(el('h3','','Geographic extents'));
+        const canvas=el('div','caal-extent-map');host.append(canvas);
+        const legend=el('div','caal-extent-legend');host.append(legend);
+        for(const r of extents){const item=el('div','caal-extent-item');const swatch=el('span','caal-extent-swatch');const style=extentPalette[r.extent_type]||['#64748b',r.extent_type];swatch.style.backgroundColor=style[0];item.append(swatch,el('span','',r.title+' · '+style[1]));if(r.source_reference)item.append(el('small','',r.source_reference));if(r.uncertainty_note)item.append(el('small','',r.uncertainty_note));legend.append(item);}
+        const dest=new URL('/cultural-period-extents.html',viewer);dest.searchParams.set('concept_id',id);
+        const a=link(dest,'Explore geographic extents','caal-explore-viewer');a.target='_blank';a.rel='noopener noreferrer';a.append(icon('arrow-up-right-from-square'));host.append(a);
+        host.append(el('small','caal-extent-note','Approved geographic interpretations; boundaries are simplified for preview. Full exploration requires a CAAL account.'));
+        try {
+          const ml=await getMapLibrary();if(preview!==request||!host.isConnected)return;
+          const features=extents.map(r=>({type:'Feature',geometry:r.geometry,properties:{title:r.title,color:(extentPalette[r.extent_type]||['#64748b'])[0]}}));
+          const bounds=new ml.LngLatBounds();function add(coords){if(typeof coords[0]==='number')bounds.extend(coords);else coords.forEach(add);}features.forEach(f=>add(f.geometry.coordinates));
+          const map=request.map=new ml.Map({container:canvas,style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap contributors'}},layers:[{id:'osm',type:'raster',source:'osm'}]},center:[65,40],zoom:3,renderWorldCopies:false,scrollZoom:false});
+          map.addControl(new ml.NavigationControl({showCompass:false}));
+          map.on('load',()=>{if(preview!==request)return;map.addSource('extents',{type:'geojson',data:{type:'FeatureCollection',features}});map.addLayer({id:'extent-fill',type:'fill',source:'extents',paint:{'fill-color':['get','color'],'fill-opacity':0.25}});map.addLayer({id:'extent-line',type:'line',source:'extents',paint:{'line-color':['get','color'],'line-width':2}});if(!bounds.isEmpty())map.fitBounds(bounds,{padding:28,maxZoom:9,duration:0});map.on('click','extent-fill',e=>{const names=[...new Set(e.features.map(f=>f.properties.title))];new ml.Popup().setLngLat(e.lngLat).setText(names.join(' / ')).addTo(map);});});
+        }catch(error){canvas.remove();}
+      }).catch(()=>{});
+  }
   function enhanceConcept() {
     const cfg = {...window.SKOSMOS};
     if (cfg.pageType !== 'concept' || !cfg.vocab || !cfg.uri || !cfg.lang) {
+      clearExtentPreview();
       loadPeriodDates(null);
       return;
     }
@@ -464,6 +507,7 @@
     if (!sections?.classList.contains('caal-concept-sections')) return;
     loadPeriodDates(cfg, identity);
     addActions(cfg, sections);
+    loadExtentPreview(cfg, sections);
     const lang = cfg.content_lang || cfg.lang;
     const key = [cfg.vocab, cfg.uri, lang].join('|');
     if (hierarchy.key === key) {

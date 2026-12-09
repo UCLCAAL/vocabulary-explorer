@@ -229,3 +229,12 @@
   height: auto;
   margin-bottom: .85rem;
 }
+
+.caal-extent-preview { margin: 1rem 0; }
+.caal-extent-preview[hidden] { display:none; }
+.caal-extent-map { height: 260px; width:100%; border:1px solid #d5ded9; border-radius:6px; overflow:hidden; }
+.caal-extent-legend { display:grid; gap:.4rem; margin:.7rem 0; }
+.caal-extent-item { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+.caal-extent-item small { flex-basis:100%; padding-left:1.2rem; }
+.caal-extent-swatch { width:.85rem; height:.85rem; border-radius:2px; flex:none; }
+.caal-extent-note { display:block; margin-top:.5rem; }

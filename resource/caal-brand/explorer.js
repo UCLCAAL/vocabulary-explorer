@@ -441,6 +441,8 @@
       url.searchParams.set(filter.param, filterValue);
       url.hash = 'viewer';
       const explore = link(url, '', 'caal-explore-viewer');
+      explore.target = '_blank';
+      explore.rel = 'noopener noreferrer';
       explore.append(icon('globe'), el('span', '', filter.caption || 'Explore CAAL records in the Viewer using this term'), icon('arrow-up-right-from-square'));
       actions.append(explore);
     }
@@ -470,7 +472,7 @@
     if(preview?.id===id&&preview.sections===sections)return;
     clearExtentPreview();
     const host=el('section','caal-extent-preview');host.hidden=true;
-    const actions=sections.querySelector('.caal-concept-actions');if(actions)actions.before(host);else sections.append(host);
+    const actions=sections.querySelector('.caal-concept-actions');if(actions)actions.after(host);else sections.append(host);
     const controller=new AbortController(),request=preview={id,sections,host,controller,map:null};
     fetch(new URL('/api/public-cultural-period-extents/'+encodeURIComponent(id),viewer),{credentials:'omit',signal:controller.signal})
       .then(r=>{if(!r.ok)throw Error('Preview unavailable');return r.json();})
@@ -478,13 +480,13 @@
         if(preview!==request||!host.isConnected)return;
         const extents=(data.extents||[]).filter(r=>r.geometry?.type==='MultiPolygon'||r.geometry?.type==='Polygon');
         if(!extents.length)return;
-        host.hidden=false;host.append(el('h3','','Geographic extents'));
+        host.hidden=false;host.setAttribute('aria-label','Geographic extents');
         const canvas=el('div','caal-extent-map');host.append(canvas);
         const legend=el('div','caal-extent-legend');host.append(legend);
-        for(const r of extents){const item=el('div','caal-extent-item');const swatch=el('span','caal-extent-swatch');const style=extentPalette[r.extent_type]||['#64748b',r.extent_type];swatch.style.backgroundColor=style[0];item.append(swatch,el('span','',r.title+' · '+style[1]));if(r.source_reference)item.append(el('small','',r.source_reference));if(r.uncertainty_note)item.append(el('small','',r.uncertainty_note));legend.append(item);}
+        for(const r of extents){const item=el('div','caal-extent-item');const swatch=el('span','caal-extent-swatch');const style=extentPalette[r.extent_type]||['#64748b',r.extent_type];swatch.style.backgroundColor=style[0];item.append(swatch,el('span','',r.title+' · '+style[1]));if(r.source_reference&&r.source_reference.trim()!=='CAAL demonstration geometry')item.append(el('small','',r.source_reference));if(r.uncertainty_note&&r.uncertainty_note.trim()!=='Demonstration geometry only; not a validated archaeological interpretation.')item.append(el('small','',r.uncertainty_note));legend.append(item);}
         const dest=new URL('/cultural-period-extents.html',viewer);dest.searchParams.set('concept_id',id);
         const a=link(dest,'Explore geographic extents','caal-explore-viewer');a.target='_blank';a.rel='noopener noreferrer';a.append(icon('arrow-up-right-from-square'));host.append(a);
-        host.append(el('small','caal-extent-note','Approved geographic interpretations; boundaries are simplified for preview. Full exploration requires a CAAL account.'));
+        host.append(el('small','caal-extent-note','Boundaries are simplified for preview. Full exploration requires a CAAL account.'));
         try {
           const ml=await getMapLibrary();if(preview!==request||!host.isConnected)return;
           const features=extents.map(r=>({type:'Feature',geometry:r.geometry,properties:{title:r.title,color:(extentPalette[r.extent_type]||['#64748b'])[0]}}));

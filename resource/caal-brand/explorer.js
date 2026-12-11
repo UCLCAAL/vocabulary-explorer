@@ -459,17 +459,48 @@
   let preview = null, mapLibrary = null;
   function getMapLibrary() {
     if (window.maplibregl) return Promise.resolve(window.maplibregl);
-    if (!mapLibrary) mapLibrary = new Promise((resolve,reject)=>{
-      const css=el('link'); css.rel='stylesheet'; css.href='https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css'; document.head.append(css);
-      const script=el('script');script.src='https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js';script.onload=()=>resolve(window.maplibregl);script.onerror=reject;document.head.append(script);
-    });
+    if (!mapLibrary) {
+      const url='https://unpkg.com/maplibre-gl@5.24.0/dist/';
+      if (!document.querySelector('link[data-caal-maplibre]')) {
+        const css=el('link'); css.rel='stylesheet'; css.href=url+'maplibre-gl.css'; css.dataset.caalMaplibre='1';
+        css.onerror=()=>css.remove(); document.head.append(css);
+      }
+      mapLibrary=new Promise((resolve,reject)=>{
+        const script=el('script'); script.src=url+'maplibre-gl.js';
+        script.onload=()=>{if(window.maplibregl)resolve(window.maplibregl);else{script.remove();reject(Error('MapLibre unavailable'));}};
+        script.onerror=()=>{script.remove();reject(Error('MapLibre download failed'));}; document.head.append(script);
+      }).catch(error=>{mapLibrary=null;throw error;});
+    }
     return mapLibrary;
   }
-  function clearExtentPreview(){if(preview){preview.controller.abort();preview.map?.remove();preview.host.remove();preview=null;}}
+  function clearExtentPreview(){
+    if(!preview)return;
+    const old=preview; preview=null;
+    old.observer?.disconnect(); old.controller.abort(); old.map?.remove(); old.host.remove();
+  }
+  function schedulePreviewMap(request,canvas,initialise){
+    let near=!('IntersectionObserver' in window), started=false;
+    request.resume=()=>{
+      if(started||!near||document.hidden||preview!==request||!canvas.isConnected)return;
+      started=true; request.observer?.disconnect(); initialise();
+    };
+    if(!near){
+      request.observer=new IntersectionObserver(entries=>{
+        near=entries.some(entry=>entry.isIntersecting); request.resume();
+      },{rootMargin:'300px'});
+      request.observer.observe(canvas);
+    }
+    request.resume();
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden){preview?.resume?.();preview?.map?.resize();}
+  });
+  window.addEventListener('pagehide',event=>{if(!event.persisted)clearExtentPreview();});
+  window.addEventListener('pageshow',()=>{preview?.resume?.();preview?.map?.resize();});
   function loadExtentPreview(cfg,sections){
     const id=cfg?.uri?.split('/').pop();
     if(cfg?.vocab!=='caalCulturalPeriods'||!sections||!/^CP-[1-3]-[0-9]{4,8}$/.test(id||'')){clearExtentPreview();return;}
-    if(preview?.id===id&&preview.sections===sections)return;
+    if(preview?.id===id&&preview.sections===sections&&preview.host.isConnected)return;
     clearExtentPreview();
     const host=el('section','caal-extent-preview');host.hidden=true;
     const actions=sections.querySelector('.caal-concept-actions');if(actions)actions.after(host);else sections.append(host);
@@ -487,15 +518,24 @@
         const dest=new URL('/cultural-period-extents.html',viewer);dest.searchParams.set('concept_id',id);
         const a=link(dest,'Explore geographic extents','caal-explore-viewer');a.target='_blank';a.rel='noopener noreferrer';a.append(icon('arrow-up-right-from-square'));host.append(a);
         host.append(el('small','caal-extent-note','Boundaries are simplified for preview. Full exploration requires a CAAL account.'));
+        schedulePreviewMap(request,canvas,async()=>{
         try {
-          const ml=await getMapLibrary();if(preview!==request||!host.isConnected)return;
+          let ml;
+          try {ml=await getMapLibrary();}catch(error){
+            if(preview!==request||!host.isConnected)return;
+            ml=await getMapLibrary();
+          }
+          if(preview!==request||!host.isConnected)return;
           const features=extents.map(r=>({type:'Feature',geometry:r.geometry,properties:{title:r.title,color:(extentPalette[r.extent_type]||['#64748b'])[0]}}));
           const bounds=new ml.LngLatBounds();function add(coords){if(typeof coords[0]==='number')bounds.extend(coords);else coords.forEach(add);}features.forEach(f=>add(f.geometry.coordinates));
-          const map=request.map=new ml.Map({container:canvas,style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap contributors'}},layers:[{id:'osm',type:'raster',source:'osm'}]},center:[65,40],zoom:3,renderWorldCopies:false,scrollZoom:false});
+          const map=request.map=new ml.Map({container:canvas,style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap contributors'}},layers:[{id:'osm',type:'raster',source:'osm'}]},...(bounds.isEmpty()?{center:[65,40],zoom:3}:{bounds,fitBoundsOptions:{padding:28,maxZoom:9}}),renderWorldCopies:false,scrollZoom:false});
           map.addControl(new ml.NavigationControl({showCompass:false}));
-          map.on('load',()=>{if(preview!==request)return;map.addSource('extents',{type:'geojson',data:{type:'FeatureCollection',features}});map.addLayer({id:'extent-fill',type:'fill',source:'extents',paint:{'fill-color':['get','color'],'fill-opacity':0.25}});map.addLayer({id:'extent-line',type:'line',source:'extents',paint:{'line-color':['get','color'],'line-width':2}});if(!bounds.isEmpty())map.fitBounds(bounds,{padding:28,maxZoom:9,duration:0});map.on('click','extent-fill',e=>{const names=[...new Set(e.features.map(f=>f.properties.title))];new ml.Popup().setLngLat(e.lngLat).setText(names.join(' / ')).addTo(map);});});
-        }catch(error){canvas.remove();}
-      }).catch(()=>{});
+          map.on('load',()=>{if(preview!==request)return;map.addSource('extents',{type:'geojson',data:{type:'FeatureCollection',features}});map.addLayer({id:'extent-fill',type:'fill',source:'extents',paint:{'fill-color':['get','color'],'fill-opacity':0.25}});map.addLayer({id:'extent-line',type:'line',source:'extents',paint:{'line-color':['get','color'],'line-width':2}});map.on('click','extent-fill',e=>{const names=[...new Set(e.features.map(f=>f.properties.title))];new ml.Popup().setLngLat(e.lngLat).setText(names.join(' / ')).addTo(map);});});
+        }catch(error){
+          if(preview===request){request.map?.remove();request.map=null;canvas.remove();console.warn('[CAAL extent preview]',error);}
+        }
+        });
+      }).catch(error=>{if(error.name!=='AbortError'&&preview===request)console.warn('[CAAL extent preview]',error);});
   }
   function enhanceConcept() {
     const cfg = {...window.SKOSMOS};
@@ -599,7 +639,9 @@
     });
   }
   const main = document.querySelector('main');
-  if (main) new MutationObserver(schedule).observe(main, {childList: true, subtree: true});
+  if (main) new MutationObserver(records => {
+    if (records.some(record => !record.target.closest?.('.caal-extent-map'))) schedule();
+  }).observe(main, {childList: true, subtree: true});
   const search = document.getElementById('global-search-wrapper');
   if (search) new MutationObserver(schedule).observe(search, {childList: true, subtree: true});
   const vocabSearch = document.getElementById('search-vocab');
